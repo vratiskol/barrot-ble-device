@@ -10,7 +10,7 @@ index c07d57eac..8b63c9f40 100644
  
  static const struct usb_device_id btusb_table[] = {
  	/* Generic Bluetooth USB device */
-@@ -799,6 +801,10 @@ static const struct usb_device_id quirks_table[] = {
+@@ -787,6 +788,10 @@ static const struct usb_device_id quirks_table[] = {
  	/* Actions Semiconductor ATS2851 based devices */
  	{ USB_DEVICE(0x10d7, 0xb012), .driver_info = BTUSB_ACTIONS_SEMI },
  
@@ -21,21 +21,37 @@ index c07d57eac..8b63c9f40 100644
  	/* Silicon Wave based devices */
  	{ USB_DEVICE(0x0c10, 0x0000), .driver_info = BTUSB_SWAVE },
  
-@@ -4057,6 +4063,18 @@ static int btusb_probe(struct usb_interface *intf,
+@@ -3718,6 +3723,24 @@ static const struct file_operations force_poll_sync_fops = {
+ 	.llseek		= default_llseek,
+ };
+ 
++static void btusb_barrot_setup_quirks(struct hci_dev *hdev)
++{
++	bt_dev_info(hdev, "enabling Barrot BR8554 init quirks");
++
++	/* Skip the startup reads that stall BR8554 firmware. */
++	set_bit(HCI_QUIRK_BROKEN_READ_BUFFER_SIZE, &hdev->quirks);
++	set_bit(HCI_QUIRK_BROKEN_LOCAL_EXT_FEATURES, &hdev->quirks);
++	set_bit(HCI_QUIRK_BROKEN_LOCAL_EXT_FEATURES_PAGE_2, &hdev->quirks);
++	set_bit(HCI_QUIRK_BROKEN_READ_LOCAL_NAME, &hdev->quirks);
++
++	/* The controller advertises these commands but rejects them. */
++	set_bit(HCI_QUIRK_BROKEN_STORED_LINK_KEY, &hdev->quirks);
++	set_bit(HCI_QUIRK_BROKEN_FILTER_CLEAR_ALL, &hdev->quirks);
++	set_bit(HCI_QUIRK_BROKEN_ERR_DATA_REPORTING, &hdev->quirks);
++
++	set_bit(HCI_QUIRK_NO_SUSPEND_NOTIFIER, &hdev->quirks);
++}
++
+ static int btusb_probe(struct usb_interface *intf,
+ 		       const struct usb_device_id *id)
+ {
+@@ -4035,6 +4058,9 @@ static int btusb_probe(struct usb_interface *intf,
  	if (id->driver_info & BTUSB_INVALID_LE_STATES)
  		set_bit(HCI_QUIRK_BROKEN_LE_STATES, &hdev->quirks);
  
-+	if (id->driver_info & BTUSB_BARROT_BR8554) {
-+		bt_dev_info(hdev, "enabling Barrot BR8554 init quirks");
-+		set_bit(HCI_QUIRK_BROKEN_READ_BUFFER_SIZE, &hdev->quirks);
-+		set_bit(HCI_QUIRK_BROKEN_LOCAL_EXT_FEATURES, &hdev->quirks);
-+		set_bit(HCI_QUIRK_BROKEN_LOCAL_EXT_FEATURES_PAGE_2, &hdev->quirks);
-+		set_bit(HCI_QUIRK_BROKEN_READ_LOCAL_NAME, &hdev->quirks);
-+		set_bit(HCI_QUIRK_BROKEN_STORED_LINK_KEY, &hdev->quirks);
-+		set_bit(HCI_QUIRK_BROKEN_FILTER_CLEAR_ALL, &hdev->quirks);
-+		set_bit(HCI_QUIRK_BROKEN_ERR_DATA_REPORTING, &hdev->quirks);
-+		set_bit(HCI_QUIRK_NO_SUSPEND_NOTIFIER, &hdev->quirks);
-+	}
++	if (id->driver_info & BTUSB_BARROT_BR8554)
++		btusb_barrot_setup_quirks(hdev);
 +
  	if (id->driver_info & BTUSB_DIGIANSWER) {
  		data->cmdreq_type = USB_TYPE_VENDOR;
@@ -44,7 +60,7 @@ diff --git a/include/net/bluetooth/hci.h b/include/net/bluetooth/hci.h
 index 4b3200542..eac750c90 100644
 --- a/include/net/bluetooth/hci.h
 +++ b/include/net/bluetooth/hci.h
-@@ -369,4 +369,19 @@ enum {
+@@ -369,6 +369,21 @@ enum {
  	 * This quirk must be set before hci_register_dev is called.
  	 */
  	HCI_QUIRK_BROKEN_READ_PAGE_SCAN_TYPE,
@@ -64,11 +80,18 @@ index 4b3200542..eac750c90 100644
 +	 */
 +	HCI_QUIRK_BROKEN_READ_LOCAL_NAME,
  };
+ 
+ /* HCI device flags */
 diff --git a/net/bluetooth/hci_sync.c b/net/bluetooth/hci_sync.c
 index 80eab1d0e..c3fc5d4de 100644
 --- a/net/bluetooth/hci_sync.c
 +++ b/net/bluetooth/hci_sync.c
-@@ -3710,6 +3710,9 @@ static int hci_init1_sync(struct hci_dev *hdev)
+@@ -3708,8 +3708,14 @@ static int hci_init1_sync(struct hci_dev *hdev)
+ }
+ 
++/* hci_dev.quirks is a single unsigned long on this kernel. */
++static_assert(HCI_QUIRK_BROKEN_READ_LOCAL_NAME < BITS_PER_LONG);
++
  /* Read Buffer Size (ACL mtu, max pkt, etc.) */
  static int hci_read_buffer_size_sync(struct hci_dev *hdev)
  {
@@ -78,7 +101,7 @@ index 80eab1d0e..c3fc5d4de 100644
  	return __hci_cmd_sync_status(hdev, HCI_OP_READ_BUFFER_SIZE,
  				     0, NULL, HCI_CMD_TIMEOUT);
  }
-@@ -3724,6 +3727,9 @@ static int hci_read_dev_class_sync(struct hci_dev *hdev)
+@@ -3724,6 +3730,9 @@ static int hci_read_dev_class_sync(struct hci_dev *hdev)
  /* Read Local Name */
  static int hci_read_local_name_sync(struct hci_dev *hdev)
  {
@@ -88,7 +111,7 @@ index 80eab1d0e..c3fc5d4de 100644
  	return __hci_cmd_sync_status(hdev, HCI_OP_READ_LOCAL_NAME,
  				     0, NULL, HCI_CMD_TIMEOUT);
  }
-@@ -3901,6 +3907,9 @@ static int hci_read_local_ext_features_sync(struct hci_dev *hdev, u8 page)
+@@ -3901,7 +3910,10 @@ static int hci_read_local_ext_features_sync(struct hci_dev *hdev, u8 page)
  
  static int hci_read_local_ext_features_1_sync(struct hci_dev *hdev)
  {
@@ -97,3 +120,5 @@ index 80eab1d0e..c3fc5d4de 100644
 +
  	return hci_read_local_ext_features_sync(hdev, 0x01);
  }
+ 
+ /* HCI Controller init stage 2 command sequence */

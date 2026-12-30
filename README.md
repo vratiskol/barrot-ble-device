@@ -29,6 +29,7 @@ The rebuild script applies only `patches/barrot_quirk.patch`. The split patches 
 ## Requirements
 
 - A full, unpacked Linux kernel source tree that matches the target runtime kernel
+- A 64-bit target for this 6.12 patch. The build checks that all added HCI quirk bits fit in the kernel's single-word field.
 - `make`, `patch`, and `python3`
 - root privileges only for module installation
 
@@ -89,6 +90,12 @@ After installation, reboot or reload the Bluetooth modules, then validate:
 ```
 
 ## Notes
+
+The validator counts errors over 30 minutes and displays up to 80 log lines.
+When udev provides a registration timestamp, counts exclude earlier uses of
+the same HCI number. For a down adapter, check the last failure printed next
+to its USB path even if the recent count is zero. A failed HCI Reset
+(`0x0c03`) is a separate problem from the buffer-size timeout (`0x1005`).
 
 - `scripts/fetch_kali_linux_rpi_source.sh` can fetch the exact source package for the running Kali Raspberry Pi kernel; the build scripts can also operate on an existing source tree.
 - The build script seeds `.config` and `Module.symvers` from `/lib/modules/$(uname -r)/build` by default when available.

@@ -10,7 +10,8 @@ Usage: validate_barrot_runtime.sh [--no-strict]
 
 Checks the loaded btusb module marker, enumerates Barrot 33fa:0010/0012 USB
 devices, maps them to hci adapters, and reports whether each controller is up
-with a non-zero Bluetooth address.
+with a non-zero Bluetooth address. Counts errors over the last 30 minutes
+and shows the last failure for down controllers since registration.
 
 Options:
   --no-strict  Always exit 0 after printing the report.
@@ -97,6 +98,8 @@ echo
 echo "barrot_hci_adapters:"
 found_hci=0
 barrot_hcis=()
+declare -A registered_us=()
+error_pattern='(command .* timeout|Opcode .* failed|ACL packet for unknown connection handle|Controller not accepting commands)'
 for hci_path in /sys/class/bluetooth/hci[0-9]*; do
 	[ -e "${hci_path}" ] || continue
 	hci="$(basename "${hci_path}")"
@@ -116,6 +119,8 @@ for hci_path in /sys/class/bluetooth/hci[0-9]*; do
 
 	found_hci=1
 	barrot_hcis+=("${hci}")
+	registered_us[$hci]="$(udevadm info -q property -p "$hci_path" 2>/dev/null |
+		sed -n 's/^USEC_INITIALIZED=//p' || true)"
 	hciconfig_out="$(hciconfig -a "${hci}" 2>/dev/null || true)"
 	address="$(printf '%s\n' "${hciconfig_out}" | sed -n 's/.*BD Address: \([^ ]*\).*/\1/p' | head -1)"
 	if [ -z "${address}" ]; then
@@ -127,8 +132,12 @@ for hci_path in /sys/class/bluetooth/hci[0-9]*; do
 		"${hci}" "${vendor}" "${product}" "$(basename "${usb_parent}")" \
 		"${dev_type}" "${address}" "${flags}"
 
-	if [ "${address}" = "00:00:00:00:00:00" ] || ! grep -q "UP RUNNING" <<<"${flags}"; then
+	if [[ $address == unknown || $address == 00:00:00:00:00:00 || $flags != *"UP RUNNING"* ]]; then
 		status=1
+		if [[ ${registered_us[$hci]} =~ ^[0-9]+$ ]]; then
+			journalctl -k -o short-monotonic --no-pager --grep "Bluetooth: $hci: $error_pattern" -n 1 |
+				awk -F '[][]' -v start="${registered_us[$hci]}" '$2 * 1000000 >= start {print "    last failure: " $0}' || true
+		fi
 	fi
 done
 
@@ -144,14 +153,19 @@ if [ ${#barrot_hcis[@]} -gt 0 ]; then
 	for hci in "${barrot_hcis[@]}"; do
 		journal_pattern+="|Bluetooth: ${hci}:"
 	done
-	recent_messages="$(journalctl -k --since "-30 min" --no-pager 2>/dev/null |
-		grep -E "${journal_pattern}" | tail -80 || true)"
-	printf '%s\n' "${recent_messages}"
+	if ! recent_messages="$(journalctl -k --since "-30 min" --no-pager -o short-monotonic |
+		awk -v pattern="$journal_pattern" '$0 ~ pattern')"; then
+		echo "Kernel journal unavailable. Error counts are incomplete." >&2
+		status=1
+	fi
+	printf '%s\n' "${recent_messages}" | tail -80
 	echo
 	echo "barrot_error_counts_30m (failure_threshold=${error_threshold}):"
 	for hci in "${barrot_hcis[@]}"; do
-		error_count="$(printf '%s\n' "${recent_messages}" |
-			grep -Ec "Bluetooth: ${hci}: (command .* timeout|Opcode .* failed|ACL packet for unknown connection handle)" || true)"
+		error_count="$(awk -F '[][]' -v start="${registered_us[$hci]}" -v pattern="Bluetooth: $hci: $error_pattern" '
+			$2 * 1000000 >= start + 0 && $0 ~ pattern { count++ }
+			END { print count + 0 }
+		' <<<"$recent_messages")"
 		printf '  %s=%s\n' "${hci}" "${error_count}"
 		if [ "${error_count}" -gt "${error_threshold}" ]; then
 			status=1

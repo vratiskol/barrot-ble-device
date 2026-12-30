@@ -85,7 +85,7 @@ That flag is then attached to the Barrot device IDs in `quirks_table[]`:
 - `USB_DEVICE(0x33fa, 0x0010)`
 - `USB_DEVICE(0x33fa, 0x0012)`
 
-When `btusb_probe()` runs, the patch checks whether the matched device carries that flag. If it does, the driver sets:
+For these matches, `btusb_probe()` calls `btusb_barrot_setup_quirks()` before HCI registration. The helper sets the following flags:
 
 - `HCI_QUIRK_BROKEN_READ_BUFFER_SIZE`
 - `HCI_QUIRK_BROKEN_LOCAL_EXT_FEATURES`
