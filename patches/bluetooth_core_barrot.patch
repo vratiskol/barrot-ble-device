@@ -2,7 +2,7 @@ diff --git a/include/net/bluetooth/hci.h b/include/net/bluetooth/hci.h
 index 4b3200542..eac750c90 100644
 --- a/include/net/bluetooth/hci.h
 +++ b/include/net/bluetooth/hci.h
-@@ -369,4 +369,19 @@ enum {
+@@ -369,6 +369,21 @@ enum {
  	 * This quirk must be set before hci_register_dev is called.
  	 */
  	HCI_QUIRK_BROKEN_READ_PAGE_SCAN_TYPE,
@@ -22,3 +22,5 @@ index 4b3200542..eac750c90 100644
 +	 */
 +	HCI_QUIRK_BROKEN_READ_LOCAL_NAME,
  };
+ 
+ /* HCI device flags */
